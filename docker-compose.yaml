@@ -1,0 +1,88 @@
+name: telegram-lab
+
+services:
+  db:
+    build: ./db
+    image: db_image:1.0
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-emaa}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Set REPLICATION_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - db_logs:/var/log/postgresql
+    healthcheck:
+      test: [CMD, /usr/local/bin/lab-healthcheck.sh]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  db_repl:
+    build: ./db_repl
+    image: db_repl_image:1.0
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-emaa}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      PRIMARY_HOST: db
+      PRIMARY_PORT: "5432"
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Set REPLICATION_PASSWORD in .env}
+    volumes:
+      - db_repl_data:/var/lib/postgresql/data
+      - db_repl_logs:/var/log/postgresql
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, /usr/local/bin/lab-healthcheck.sh]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  bot:
+    build: ./bot
+    image: bot_image:1.0
+    restart: unless-stopped
+    init: true
+    environment:
+      TOKEN: ${TOKEN:?Set TOKEN in .env}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:?Set your Telegram user ID}
+      RM_HOST: ${RM_HOST:?Set monitoring VM address}
+      RM_PORT: ${RM_PORT:-22}
+      RM_USER: ${RM_USER:-em}
+      RM_PASSWORD: ${RM_PASSWORD:?Set RM_PASSWORD in .env}
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_DATABASE: ${DB_DATABASE:-emaa}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_REPL_HOST: db_repl
+      DB_REPL_PORT: "5432"
+      DB_REPL_USER: ${DB_USER:-postgres}
+      DB_REPL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      PG_PRIMARY_LOG_DIR: /logs/primary
+      PG_REPLICA_LOG_DIR: /logs/replica
+      BOT_LOG_FILE: /app/logs/logfile.txt
+    volumes:
+      - bot_logs:/app/logs
+      - db_logs:/logs/primary:ro
+      - db_repl_logs:/logs/replica:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      db_repl:
+        condition: service_healthy
+
+volumes:
+  db_data:
+  db_repl_data:
+  db_logs:
+  db_repl_logs:
+  bot_logs:
+
